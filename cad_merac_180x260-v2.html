@@ -1,0 +1,732 @@
+<!DOCTYPE html>
+<html lang="sk">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="CAD Merač">
+  <title>CAD Merač 180×260 → FreeCAD</title>
+  <style>
+    :root {
+      --bg: #0b0d10;
+      --panel: rgba(20, 24, 30, 0.94);
+      --accent: #00e5a0;
+      --warn: #ffb020;
+      --danger: #ff4d4f;
+      --blue: #38bdf8;
+      --text: #f3f6fa;
+      --muted: #98a2b3;
+      --border: rgba(255, 255, 255, 0.14);
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    body {
+      margin: 0; padding: 0;
+      background: var(--bg); color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      overflow: hidden;
+      height: 100vh; height: 100dvh;
+      display: flex; flex-direction: column;
+    }
+
+    /* Kamera a overlay */
+    .viewport {
+      position: relative;
+      flex: 1;
+      width: 100%;
+      background: #000;
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    video { width: 100%; height: 100%; object-fit: cover; }
+    .grid-overlay {
+      position: absolute; inset: 0; pointer-events: none;
+      display: flex; align-items: center; justify-content: center;
+    }
+    .mat-frame {
+      position: relative;
+      width: 78vw; max-width: 360px;
+      aspect-ratio: 180 / 260;
+      border: 2px solid var(--warn);
+      box-shadow: 0 0 0 9999px rgba(0,0,0,0.38);
+      transition: border-color 0.15s ease;
+      background-image:
+        linear-gradient(to right, rgba(255,255,255,0.18) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(255,255,255,0.18) 1px, transparent 1px);
+      background-size: calc(100% / 18) calc(100% / 26);
+    }
+    .mat-frame.level-ok {
+      border-color: var(--accent);
+      box-shadow: 0 0 18px rgba(0,229,160,0.45), 0 0 0 9999px rgba(0,0,0,0.32);
+    }
+    .corner {
+      position: absolute; width: 24px; height: 24px;
+      border: 2px solid var(--text); border-radius: 50%;
+      transform: translate(-50%, -50%);
+    }
+    .corner::before, .corner::after { content: ""; position: absolute; background: var(--text); }
+    .corner::before { width: 32px; height: 1px; top: 50%; left: -4px; }
+    .corner::after { height: 32px; width: 1px; left: 50%; top: -4px; }
+    .c-tl { top: 0; left: 0; } .c-tr { top: 0; left: 100%; }
+    .c-bl { top: 100%; left: 0; } .c-br { top: 100%; left: 100%; }
+    .mat-label {
+      position: absolute; top: -22px; left: 50%; transform: translateX(-50%);
+      font-size: 11px; font-weight: 600; background: rgba(0,0,0,0.75);
+      padding: 2px 8px; border-radius: 10px; white-space: nowrap;
+    }
+
+    .level-hud {
+      position: absolute; width: 64px; height: 64px; border-radius: 50%;
+      border: 1.5px solid rgba(255,255,255,0.45);
+      display: flex; align-items: center; justify-content: center;
+    }
+    .level-cross { width: 14px; height: 14px; border-radius: 50%; border: 2px solid rgba(255,255,255,0.75); }
+    .level-bubble {
+      position: absolute; width: 14px; height: 14px; border-radius: 50%;
+      background: var(--warn); box-shadow: 0 0 8px rgba(0,0,0,0.6);
+    }
+    .level-bubble.ok { background: var(--accent); }
+
+    .top-bar {
+      position: absolute; top: 0; left: 0; right: 0;
+      padding: calc(env(safe-area-inset-top) + 8px) 12px 10px;
+      background: linear-gradient(to bottom, rgba(0,0,0,0.85), transparent);
+      display: flex; justify-content: space-between; align-items: center; z-index: 10;
+    }
+    .pill {
+      background: var(--panel); border: 1px solid var(--border);
+      padding: 5px 10px; border-radius: 20px; font-size: 12px; font-weight: 600;
+      display: flex; align-items: center; gap: 6px; backdrop-filter: blur(8px);
+    }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--warn); }
+    .dot.ok { background: var(--accent); }
+    .btn-mini {
+      background: var(--panel); color: var(--text); border: 1px solid var(--border);
+      border-radius: 14px; padding: 6px 11px; font-size: 12px; font-weight: 600;
+    }
+    .btn-mini.accent { background: var(--accent); color: #052219; border: none; }
+
+    .bottom-bar {
+      background: var(--panel); border-top: 1px solid var(--border);
+      padding: 10px 12px calc(env(safe-area-inset-bottom) + 12px);
+      display: flex; flex-direction: column; gap: 10px; z-index: 10;
+    }
+    .steps { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; }
+    .steps::-webkit-scrollbar { display: none; }
+    .step-chip {
+      flex: 0 0 auto; padding: 6px 10px; border-radius: 10px;
+      border: 1px solid var(--border); background: rgba(255,255,255,0.05);
+      font-size: 12px; color: var(--muted);
+    }
+    .step-chip.active { border-color: var(--accent); color: var(--text); background: rgba(0,229,160,0.14); }
+    .step-chip.done { border-color: rgba(0,229,160,0.5); color: var(--accent); }
+
+    .controls { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+    .shutter {
+      width: 68px; height: 68px; border-radius: 50%;
+      border: 4px solid var(--text); background: transparent; padding: 4px;
+      display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+    }
+    .shutter-inner { width: 100%; height: 100%; border-radius: 50%; background: var(--text); }
+    .shutter:active .shutter-inner { transform: scale(0.9); }
+
+    .side-btn {
+      flex: 1; background: rgba(255,255,255,0.08); color: var(--text);
+      border: 1px solid var(--border); border-radius: 12px;
+      padding: 10px 8px; font-size: 13px; font-weight: 600; text-align: center;
+    }
+    .side-btn.primary { background: var(--accent); color: #052219; border: none; }
+    .side-btn.blue { background: var(--blue); color: #041d2b; border: none; }
+    .hint { font-size: 11px; color: var(--muted); text-align: center; }
+
+    /* Modály */
+    .modal {
+      position: fixed; inset: 0; background: var(--bg); z-index: 30;
+      display: none; flex-direction: column;
+      padding: calc(env(safe-area-inset-top) + 10px) 12px calc(env(safe-area-inset-bottom) + 12px);
+      overflow-y: auto;
+    }
+    .modal.open { display: flex; }
+    .modal-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; gap: 8px; }
+    .gallery-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 14px; }
+    .card { background: rgba(255,255,255,0.06); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
+    .card img { width: 100%; aspect-ratio: 3/4; object-fit: cover; display: block; }
+    .card-body { padding: 8px; display: flex; justify-content: space-between; align-items: center; font-size: 12px; gap: 4px; }
+
+    /* CAD Editor */
+    .cad-toolbar { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 8px; scrollbar-width: none; }
+    .cad-toolbar::-webkit-scrollbar { display: none; }
+    .tool-btn {
+      flex: 0 0 auto; padding: 7px 10px; border-radius: 10px; font-size: 12px; font-weight: 600;
+      background: rgba(255,255,255,0.08); color: var(--text); border: 1px solid var(--border);
+    }
+    .tool-btn.active { background: var(--accent); color: #052219; border-color: var(--accent); }
+    .cad-canvas-wrap {
+      position: relative; flex: 1; min-height: 280px; background: #14181e;
+      border: 1px solid var(--border); border-radius: 12px; overflow: hidden;
+      display: flex; align-items: center; justify-content: center; touch-action: none;
+    }
+    #cadCanvas { max-width: 100%; max-height: 100%; display: block; }
+    .cad-status {
+      font-size: 12px; color: var(--accent); background: rgba(0,229,160,0.1);
+      border: 1px solid rgba(0,229,160,0.3); padding: 7px 10px; border-radius: 10px;
+      margin: 8px 0;
+    }
+    .cad-inputs { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; font-size: 12px; }
+    .cad-inputs input {
+      width: 68px; padding: 6px 8px; border-radius: 8px;
+      border: 1px solid var(--border); background: rgba(255,255,255,0.08);
+      color: var(--text); font-size: 13px;
+    }
+    .code-box {
+      width: 100%; height: 260px; background: #0f1318; color: #a7f3d0;
+      border: 1px solid var(--border); border-radius: 10px; padding: 10px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px;
+      resize: none; margin-bottom: 10px;
+    }
+
+    /* Úvodná obrazovka */
+    .start-overlay {
+      position: fixed; inset: 0; background: var(--bg); z-index: 50;
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      text-align: center; padding: 24px;
+    }
+    .start-overlay h1 { font-size: 22px; margin-bottom: 8px; }
+    .start-overlay p { color: var(--muted); font-size: 14px; line-height: 1.5; max-width: 320px; margin-bottom: 24px; }
+    .btn-start {
+      background: var(--accent); color: #052219; border: none; border-radius: 14px;
+      padding: 14px 28px; font-size: 16px; font-weight: 700;
+    }
+  </style>
+</head>
+<body>
+
+  <div class="start-overlay" id="startOverlay">
+    <h1>CAD Merač → FreeCAD</h1>
+    <p>Odfotíš súčiastku na podložke <strong>180 × 260 mm</strong>, naklikáš rohy a diery prstom a aplikácia ti rovno vygeneruje presný <strong>Python kód pre FreeCAD</strong>.</p>
+    <button class="btn-start" id="btnStart">Spustiť kameru a vodováhu</button>
+    <p style="margin-top:16px; font-size:12px;">Tip: V Safari → <strong>Zdieľať → Pridať na plochu</strong>.</p>
+  </div>
+
+  <div class="viewport">
+    <video id="video" playsinline autoplay muted></video>
+    <div class="top-bar">
+      <div class="pill">
+        <span class="dot" id="levelDot"></span>
+        <span id="angleText">X: 0.0° | Y: 0.0°</span>
+      </div>
+      <div style="display:flex; gap:6px;">
+        <button class="btn-mini accent" id="btnOpenCadTop">CAD Kód</button>
+        <button class="btn-mini" id="btnToggleGrid">Mriežka: ZAP</button>
+      </div>
+    </div>
+
+    <div class="grid-overlay" id="gridOverlay">
+      <div class="mat-frame" id="matFrame">
+        <span class="mat-label">180 × 260 mm (krok 10 mm)</span>
+        <div class="corner c-tl"></div><div class="corner c-tr"></div>
+        <div class="corner c-bl"></div><div class="corner c-br"></div>
+      </div>
+      <div class="level-hud">
+        <div class="level-cross"></div>
+        <div class="level-bubble" id="levelBubble"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="bottom-bar">
+    <div class="steps" id="stepsBar"></div>
+    <div class="hint" id="stepHint">Zarovnaj rohové kríže a vyrovnaj bublinu do stredu.</div>
+    <div class="controls">
+      <button class="side-btn" id="btnOpenGallery">Fotky (0/6)</button>
+      <button class="shutter" id="btnCapture" aria-label="Odfotiť"><div class="shutter-inner"></div></button>
+      <button class="side-btn primary" id="btnModeToggle">Zhora</button>
+    </div>
+  </div>
+
+  <!-- Galéria -->
+  <div class="modal" id="galleryModal">
+    <div class="modal-header">
+      <h2 style="margin:0; font-size:18px;">Odfotené zábery</h2>
+      <button class="btn-mini" id="btnCloseGallery">Zavrieť</button>
+    </div>
+    <div class="gallery-grid" id="galleryGrid"></div>
+    <div style="display:flex; flex-direction:column; gap:8px; margin-top:auto;">
+      <button class="side-btn primary" id="btnOpenCadFromGallery">Otvoriť fotku v CAD editore → FreeCAD kód</button>
+      <button class="side-btn blue" id="btnShareAll">Zdieľať / Uložiť všetky fotky (iOS)</button>
+      <button class="side-btn" id="btnClearAll" style="color:var(--danger);">Vymazať sériu</button>
+    </div>
+  </div>
+
+  <!-- Interaktívny CAD editor -->
+  <div class="modal" id="cadModal">
+    <div class="modal-header">
+      <h2 style="margin:0; font-size:17px;">CAD Merač → FreeCAD</h2>
+      <button class="btn-mini" id="btnCloseCad">Zavrieť</button>
+    </div>
+
+    <div class="cad-toolbar">
+      <button class="tool-btn active" data-tool="cal">1. Kalibrácia (0,0 → 180,260)</button>
+      <button class="tool-btn" data-tool="rect">2. Obdĺžnik (2 rohy)</button>
+      <button class="tool-btn" data-tool="hole">3. Diera (stred → okraj)</button>
+      <button class="tool-btn" id="btnUndo">Späť</button>
+    </div>
+
+    <div class="cad-inputs">
+      <label>Hrúbka (mm): <input type="number" id="inpThick" value="5" step="0.5" min="0.5"></label>
+      <span id="calInfo" style="color:var(--muted);">Kalibrácia: nenastavená</span>
+    </div>
+
+    <div class="cad-status" id="cadStatus">Klikni na ľavý horný kríž (0, 0) a potom na pravý dolný kríž (180, 260).</div>
+
+    <div class="cad-canvas-wrap">
+      <canvas id="cadCanvas"></canvas>
+    </div>
+
+    <div style="display:flex; gap:8px; margin-top:10px;">
+      <button class="side-btn" id="btnLoadPhoto">Nahrať z galérie iPhonu</button>
+      <button class="side-btn primary" id="btnGenCode">Vygenerovať FreeCAD kód</button>
+    </div>
+    <input type="file" id="fileInput" accept="image/*" style="display:none;">
+  </div>
+
+  <!-- Výstup FreeCAD kódu -->
+  <div class="modal" id="codeModal">
+    <div class="modal-header">
+      <h2 style="margin:0; font-size:17px;">Python skript pre FreeCAD</h2>
+      <button class="btn-mini" id="btnCloseCode">Späť</button>
+    </div>
+    <p style="font-size:12px; color:var(--muted); margin-top:0;">Vo FreeCADe otvor: <strong>Macro → Macros → Create</strong>, vlož tento kód a spusti.</p>
+    <textarea class="code-box" id="codeOutput" readonly></textarea>
+    <div style="display:flex; gap:8px;">
+      <button class="side-btn primary" id="btnCopyCode">Kopírovať kód</button>
+      <button class="side-btn blue" id="btnShareCode">Zdieľať .py súbor</button>
+    </div>
+  </div>
+
+  <canvas id="captureCanvas" style="display:none;"></canvas>
+
+  <script>
+    const STEPS = [
+      { id: 'top', label: '1. Zhora', mode: 'flat', hint: 'Mobil vodorovne nad podložkou 180×260 mm (tvar a diery).' },
+      { id: 'side', label: '2. Zboku', mode: 'vert', hint: 'Mobil zvislo – odfoť hrúbku a výšku súčiastky.' },
+      { id: 'front', label: '3. Spredu', mode: 'vert', hint: 'Bočné diery, drážky alebo skosenia.' },
+      { id: 'back', label: '4. Zozadu', mode: 'vert', hint: 'Voliteľný pohľad z opačnej strany.' },
+      { id: 'bottom', label: '5. Zospodu', mode: 'flat', hint: 'Voliteľný pohľad na spodné osadenia/zápusty.' },
+      { id: 'detail', label: '6. Detail', mode: 'free', hint: 'Voliteľný šikmý pohľad na celý 3D tvar.' }
+    ];
+
+    let currentStepIdx = 0;
+    let levelMode = 'flat';
+    let photos = {};
+    let gridVisible = true;
+    let stream = null;
+
+    const video = document.getElementById('video');
+    const captureCanvas = document.getElementById('captureCanvas');
+    const matFrame = document.getElementById('matFrame');
+    const levelBubble = document.getElementById('levelBubble');
+    const levelDot = document.getElementById('levelDot');
+    const angleText = document.getElementById('angleText');
+    const stepsBar = document.getElementById('stepsBar');
+    const stepHint = document.getElementById('stepHint');
+    const btnOpenGallery = document.getElementById('btnOpenGallery');
+    const btnModeToggle = document.getElementById('btnModeToggle');
+
+    function renderSteps() {
+      stepsBar.innerHTML = '';
+      STEPS.forEach((s, idx) => {
+        const chip = document.createElement('div');
+        chip.className = 'step-chip' + (idx === currentStepIdx ? ' active' : '') + (photos[s.id] ? ' done' : '');
+        chip.textContent = (photos[s.id] ? '✓ ' : '') + s.label;
+        chip.onclick = () => selectStep(idx);
+        stepsBar.appendChild(chip);
+      });
+      btnOpenGallery.textContent = `Fotky (${Object.keys(photos).length}/6)`;
+      stepHint.textContent = STEPS[currentStepIdx].hint;
+    }
+
+    function selectStep(idx) {
+      currentStepIdx = idx;
+      const mode = STEPS[idx].mode;
+      if (mode === 'flat' || mode === 'vert') {
+        levelMode = mode;
+        btnModeToggle.textContent = levelMode === 'flat' ? 'Zhora' : 'Zboku';
+      }
+      renderSteps();
+    }
+
+    btnModeToggle.onclick = () => {
+      levelMode = levelMode === 'flat' ? 'vert' : 'flat';
+      btnModeToggle.textContent = levelMode === 'flat' ? 'Zhora' : 'Zboku';
+    };
+
+    document.getElementById('btnToggleGrid').onclick = (e) => {
+      gridVisible = !gridVisible;
+      document.getElementById('gridOverlay').style.display = gridVisible ? 'flex' : 'none';
+      e.target.textContent = gridVisible ? 'Mriežka: ZAP' : 'Mriežka: VYP';
+    };
+
+    async function startCamera() {
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: 'environment' }, width: { ideal: 4032 }, height: { ideal: 3024 } },
+          audio: false
+        });
+        video.srcObject = stream;
+      } catch (err) {
+        alert('Nepodarilo sa spustiť kameru. Povoľ prístup ku kamere v nastaveniach Safari.');
+      }
+    }
+
+    function handleOrientation(event) {
+      const beta = event.beta ?? 0;
+      const gamma = event.gamma ?? 0;
+      const dx = gamma;
+      const dy = levelMode === 'flat' ? beta : (beta - 90);
+      levelBubble.style.transform = `translate(${Math.max(-24, Math.min(24, dx * 2))}px, ${Math.max(-24, Math.min(24, dy * 2))}px)`;
+      const isOk = Math.abs(dx) <= 1.5 && Math.abs(dy) <= 1.5;
+      levelBubble.classList.toggle('ok', isOk);
+      levelDot.classList.toggle('ok', isOk);
+      matFrame.classList.toggle('level-ok', isOk);
+      angleText.textContent = `X: ${dx.toFixed(1)}° | Y: ${dy.toFixed(1)}°`;
+    }
+
+    document.getElementById('btnStart').onclick = async () => {
+      if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
+        try {
+          const perm = await DeviceOrientationEvent.requestPermission();
+          if (perm === 'granted') window.addEventListener('deviceorientation', handleOrientation);
+        } catch (e) {}
+      } else {
+        window.addEventListener('deviceorientation', handleOrientation);
+      }
+      await startCamera();
+      document.getElementById('startOverlay').style.display = 'none';
+      renderSteps();
+    };
+
+    function dataUrlToFile(dataUrl, filename) {
+      const arr = dataUrl.split(',');
+      const mime = arr[0].match(/:(.*?);/)[1];
+      const bstr = atob(arr[1]);
+      let n = bstr.length;
+      const u8arr = new Uint8Array(n);
+      while (n--) u8arr[n] = bstr.charCodeAt(n);
+      return new File([u8arr], filename, { type: mime });
+    }
+
+    document.getElementById('btnCapture').onclick = () => {
+      if (!video.videoWidth) return;
+      captureCanvas.width = video.videoWidth;
+      captureCanvas.height = video.videoHeight;
+      captureCanvas.getContext('2d').drawImage(video, 0, 0);
+      const step = STEPS[currentStepIdx];
+      photos[step.id] = {
+        label: step.label,
+        dataUrl: captureCanvas.toDataURL('image/jpeg', 0.92),
+        filename: `cad_${step.id}.jpg`
+      };
+      document.querySelector('.viewport').style.opacity = '0.35';
+      setTimeout(() => document.querySelector('.viewport').style.opacity = '1', 120);
+      if (currentStepIdx < STEPS.length - 1) selectStep(currentStepIdx + 1);
+      else renderSteps();
+    };
+
+    const galleryModal = document.getElementById('galleryModal');
+    const galleryGrid = document.getElementById('galleryGrid');
+
+    function renderGallery() {
+      galleryGrid.innerHTML = '';
+      const entries = Object.entries(photos);
+      if (entries.length === 0) {
+        galleryGrid.innerHTML = '<p style="grid-column:1/-1; color:var(--muted); text-align:center;">Zatiaľ nemáš žiadne fotky.</p>';
+        return;
+      }
+      entries.forEach(([id, item]) => {
+        const card = document.createElement('div');
+        card.className = 'card';
+        card.innerHTML = `
+          <img src="${item.dataUrl}" alt="${item.label}">
+          <div class="card-body">
+            <span>${item.label}</span>
+            <button class="btn-mini" style="padding:4px 8px; font-size:11px;" data-share="${id}">Uložiť</button>
+          </div>
+        `;
+        card.querySelector('[data-share]').onclick = async () => {
+          const file = dataUrlToFile(item.dataUrl, item.filename);
+          if (navigator.canShare && navigator.canShare({ files: [file] })) {
+            await navigator.share({ files: [file], title: item.label });
+          } else {
+            const a = document.createElement('a');
+            a.href = item.dataUrl; a.download = item.filename; a.click();
+          }
+        };
+        galleryGrid.appendChild(card);
+      });
+    }
+
+    btnOpenGallery.onclick = () => { renderGallery(); galleryModal.classList.add('open'); };
+    document.getElementById('btnCloseGallery').onclick = () => galleryModal.classList.remove('open');
+    document.getElementById('btnClearAll').onclick = () => {
+      if (confirm('Vymazať všetky odfotené zábery?')) { photos = {}; renderSteps(); renderGallery(); }
+    };
+    document.getElementById('btnShareAll').onclick = async () => {
+      const files = Object.values(photos).map(item => dataUrlToFile(item.dataUrl, item.filename));
+      if (files.length === 0) return alert('Najprv odfoť aspoň 1 fotku.');
+      if (navigator.canShare && navigator.canShare({ files })) {
+        try { await navigator.share({ files, title: 'CAD fotky' }); } catch (e) {}
+      } else {
+        alert('Použi tlačidlo "Uložiť" pod každou fotkou samostatne.');
+      }
+    };
+
+    // ===== INTERAKTÍVNY CAD EDITOR =====
+    const cadModal = document.getElementById('cadModal');
+    const cadCanvas = document.getElementById('cadCanvas');
+    const cadCtx = cadCanvas.getContext('2d');
+    const cadStatus = document.getElementById('cadStatus');
+    const calInfo = document.getElementById('calInfo');
+
+    let cadImg = new Image();
+    let cadTool = 'cal'; // 'cal', 'rect', 'hole'
+    let calPts = [];     // [topLeft, bottomRight] v px obrázka
+    let rectPts = [];    // [p1, p2]
+    let holes = [];      // [{cx, cy, r}] v px obrázka
+    let pendingHoleCenter = null;
+
+    function openCadEditor(dataUrl) {
+      galleryModal.classList.remove('open');
+      cadModal.classList.add('open');
+      if (dataUrl) {
+        cadImg = new Image();
+        cadImg.onload = () => {
+          cadCanvas.width = cadImg.width;
+          cadCanvas.height = cadImg.height;
+          drawCad();
+        };
+        cadImg.src = dataUrl;
+      } else if (photos['top']) {
+        openCadEditor(photos['top'].dataUrl);
+      } else {
+        const first = Object.values(photos)[0];
+        if (first) openCadEditor(first.dataUrl);
+      }
+    }
+
+    document.getElementById('btnOpenCadTop').onclick = () => openCadEditor();
+    document.getElementById('btnOpenCadFromGallery').onclick = () => openCadEditor();
+    document.getElementById('btnCloseCad').onclick = () => cadModal.classList.remove('open');
+
+    document.getElementById('btnLoadPhoto').onclick = () => document.getElementById('fileInput').click();
+    document.getElementById('fileInput').onchange = (e) => {
+      const f = e.target.files[0];
+      if (!f) return;
+      const r = new FileReader();
+      r.onload = (ev) => openCadEditor(ev.target.result);
+      r.readAsDataURL(f);
+    };
+
+    document.querySelectorAll('.tool-btn[data-tool]').forEach(btn => {
+      btn.onclick = () => {
+        document.querySelectorAll('.tool-btn[data-tool]').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        cadTool = btn.dataset.tool;
+        pendingHoleCenter = null;
+        if (cadTool === 'cal') cadStatus.textContent = 'Klikni na ľavý horný kríž (0, 0) a potom na pravý dolný kríž (180, 260).';
+        if (cadTool === 'rect') cadStatus.textContent = 'Klikni na 2 protiľahlé rohy obdĺžnika súčiastky.';
+        if (cadTool === 'hole') cadStatus.textContent = 'Klikni najprv na STRED diery a potom na jej OKRAJ.';
+      };
+    });
+
+    document.getElementById('btnUndo').onclick = () => {
+      if (cadTool === 'hole') {
+        if (pendingHoleCenter) pendingHoleCenter = null;
+        else holes.pop();
+      } else if (cadTool === 'rect') rectPts = [];
+      else if (cadTool === 'cal') calPts = [];
+      drawCad();
+    };
+
+    function pxToMm(p) {
+      if (calPts.length < 2) return null;
+      const sx = 180 / Math.abs(calPts[1].x - calPts[0].x);
+      const sy = 260 / Math.abs(calPts[1].y - calPts[0].y);
+      return {
+        x: (p.x - calPts[0].x) * sx,
+        y: (p.y - calPts[0].y) * sy,
+        sx, sy
+      };
+    }
+
+    function drawCad() {
+      if (!cadImg.width) {
+        cadCanvas.width = 600; cadCanvas.height = 400;
+        cadCtx.fillStyle = '#14181e'; cadCtx.fillRect(0, 0, 600, 400);
+        cadCtx.fillStyle = '#98a2b3'; cadCtx.font = '20px sans-serif';
+        cadCtx.textAlign = 'center';
+        cadCtx.fillText('Odfoť súčiastku alebo nahraj fotku z galérie', 300, 200);
+        return;
+      }
+      cadCtx.clearRect(0, 0, cadCanvas.width, cadCanvas.height);
+      cadCtx.drawImage(cadImg, 0, 0);
+      const lw = Math.max(3, cadCanvas.width / 350);
+
+      // Kalibračné body
+      calPts.forEach((p, i) => {
+        cadCtx.strokeStyle = '#ffb020'; cadCtx.lineWidth = lw;
+        cadCtx.beginPath(); cadCtx.arc(p.x, p.y, lw * 5, 0, Math.PI * 2); cadCtx.stroke();
+        cadCtx.fillStyle = '#ffb020'; cadCtx.font = `bold ${lw * 6}px sans-serif`;
+        cadCtx.fillText(i === 0 ? '0,0' : '180,260', p.x + lw * 6, p.y - lw * 4);
+      });
+      if (calPts.length === 2) {
+        cadCtx.strokeStyle = 'rgba(255,176,32,0.7)'; cadCtx.setLineDash([lw * 3, lw * 3]);
+        cadCtx.strokeRect(calPts[0].x, calPts[0].y, calPts[1].x - calPts[0].x, calPts[1].y - calPts[0].y);
+        cadCtx.setLineDash([]);
+        calInfo.textContent = 'Kalibrácia: OK (180×260 mm)';
+        calInfo.style.color = 'var(--accent)';
+      }
+
+      // Obdĺžnik
+      if (rectPts.length === 2) {
+        cadCtx.strokeStyle = '#38bdf8'; cadCtx.lineWidth = lw * 1.2;
+        cadCtx.strokeRect(rectPts[0].x, rectPts[0].y, rectPts[1].x - rectPts[0].x, rectPts[1].y - rectPts[0].y);
+      } else if (rectPts.length === 1) {
+        cadCtx.fillStyle = '#38bdf8';
+        cadCtx.beginPath(); cadCtx.arc(rectPts[0].x, rectPts[0].y, lw * 3, 0, Math.PI * 2); cadCtx.fill();
+      }
+
+      // Diery
+      holes.forEach((h, i) => {
+        cadCtx.strokeStyle = '#00e5a0'; cadCtx.lineWidth = lw * 1.2;
+        cadCtx.beginPath(); cadCtx.arc(h.cx, h.cy, h.r, 0, Math.PI * 2); cadCtx.stroke();
+        cadCtx.fillStyle = '#00e5a0';
+        cadCtx.beginPath(); cadCtx.arc(h.cx, h.cy, lw * 2, 0, Math.PI * 2); cadCtx.fill();
+        const m = pxToMm({ x: h.cx, y: h.cy });
+        const dStr = m ? `D${i+1} Ø${(h.r * 2 * (m.sx + m.sy) / 2).toFixed(1)}` : `D${i+1}`;
+        cadCtx.font = `bold ${lw * 6}px sans-serif`;
+        cadCtx.fillText(dStr, h.cx + h.r + lw * 2, h.cy);
+      });
+      if (pendingHoleCenter) {
+        cadCtx.fillStyle = '#ff4d4f';
+        cadCtx.beginPath(); cadCtx.arc(pendingHoleCenter.x, pendingHoleCenter.y, lw * 3, 0, Math.PI * 2); cadCtx.fill();
+      }
+    }
+
+    cadCanvas.addEventListener('pointerdown', (e) => {
+      if (!cadImg.width) return;
+      const r = cadCanvas.getBoundingClientRect();
+      const x = (e.clientX - r.left) * (cadCanvas.width / r.width);
+      const y = (e.clientY - r.top) * (cadCanvas.height / r.height);
+
+      if (cadTool === 'cal') {
+        if (calPts.length >= 2) calPts = [];
+        calPts.push({ x, y });
+        if (calPts.length === 2) {
+          cadStatus.textContent = 'Kalibrácia hotová! Prepnite na "2. Obdĺžnik" alebo "3. Diera".';
+        }
+      } else if (cadTool === 'rect') {
+        if (rectPts.length >= 2) rectPts = [];
+        rectPts.push({ x, y });
+      } else if (cadTool === 'hole') {
+        if (!pendingHoleCenter) {
+          pendingHoleCenter = { x, y };
+          cadStatus.textContent = 'Teraz klikni na OKRAJ tejto diery.';
+        } else {
+          const rad = Math.hypot(x - pendingHoleCenter.x, y - pendingHoleCenter.y);
+          holes.push({ cx: pendingHoleCenter.x, cy: pendingHoleCenter.y, r: rad });
+          pendingHoleCenter = null;
+          cadStatus.textContent = `Pridaná diera #${holes.length}. Klikni na stred ďalšej alebo vygeneruj kód.`;
+        }
+      }
+      drawCad();
+    });
+
+    // ===== GENEROVANIE FREECAD PYTHON KÓDU =====
+    document.getElementById('btnGenCode').onclick = () => {
+      if (calPts.length < 2) return alert('Najprv urob bod 1: Kalibrácia (klikni na rohy 0,0 a 180,260).');
+      const thick = parseFloat(document.getElementById('inpThick').value) || 5;
+
+      let w = 100, h = 60, ox = 0, oy = 0;
+      if (rectPts.length === 2) {
+        const p1 = pxToMm(rectPts[0]);
+        const p2 = pxToMm(rectPts[1]);
+        ox = Math.min(p1.x, p2.x);
+        oy = Math.min(p1.y, p2.y);
+        w = Math.abs(p2.x - p1.x);
+        h = Math.abs(p2.y - p1.y);
+      }
+
+      let holeLines = '';
+      holes.forEach((hl, i) => {
+        const c = pxToMm({ x: hl.cx, y: hl.cy });
+        const dMm = hl.r * 2 * (c.sx + c.sy) / 2;
+        const hx = c.x - ox;
+        const hy = c.y - oy;
+        holeLines += `    (${hx.toFixed(2)}, ${hy.toFixed(2)}, ${dMm.toFixed(2)}),  # Diera ${i+1}
+`;
+      });
+
+      const pyCode = `import FreeCAD as App
+import Part
+
+# Parametre namerane z podlozky 180x260 mm
+sirka = ${w.toFixed(2)}      # mm (os X)
+vyska = ${h.toFixed(2)}      # mm (os Y)
+hrubka = ${thick.toFixed(2)}     # mm (os Z)
+
+# Diery: (X_od_rohu, Y_od_rohu, priemer)
+diery = [
+${holeLines}]
+
+doc = App.ActiveDocument or App.newDocument("ReverzneInzinierstvo")
+
+# Zakladny tvar (obdlznik)
+teleso = Part.makeBox(sirka, vyska, hrubka)
+
+# Odrezanie vsetkych dier
+for x, y, d in diery:
+    valec = Part.makeCylinder(d / 2.0, hrubka + 2.0, App.Vector(x, y, -1.0))
+    teleso = teleso.cut(valec)
+
+obj = doc.addObject("Part::Feature", "Suciastka_180x260")
+obj.Shape = teleso
+doc.recompute()
+App.Gui.SendMsgToActiveView("ViewFit")
+print("Hotovo: vytvorena suciastka s", len(diery), "dierami.")
+`;
+      document.getElementById('codeOutput').value = pyCode;
+      document.getElementById('codeModal').classList.add('open');
+    };
+
+    document.getElementById('btnCloseCode').onclick = () => document.getElementById('codeModal').classList.remove('open');
+
+    document.getElementById('btnCopyCode').onclick = async () => {
+      const code = document.getElementById('codeOutput').value;
+      try {
+        await navigator.clipboard.writeText(code);
+        alert('Python kód je skopírovaný do schránky!');
+      } catch (e) {
+        document.getElementById('codeOutput').select();
+        document.execCommand('copy');
+        alert('Skopírované!');
+      }
+    };
+
+    document.getElementById('btnShareCode').onclick = async () => {
+      const code = document.getElementById('codeOutput').value;
+      const file = new File([code], 'suciastka_freecad.py', { type: 'text/plain' });
+      if (navigator.canShare && navigator.canShare({ files: [file] })) {
+        await navigator.share({ files: [file], title: 'FreeCAD Python skript' });
+      } else {
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(file);
+        a.download = 'suciastka_freecad.py';
+        a.click();
+      }
+    };
+  </script>
+</body>
+</html>
